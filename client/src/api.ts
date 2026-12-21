@@ -11,6 +11,7 @@ export interface ProviderView {
 export interface Quota { usedToday: number; requestsToday: number; requestLimit: number | null; limit: number | null; remaining: number | null; fraction: number | null; status: "ok" | "low" | "exhausted" | "unknown"; reported: { remainingTokens: number | null; limitTokens: number | null; remainingRequests: number | null } | null }
 export interface Settings { allowPaid: boolean; paidDailyLimit: number }
 export interface SendResult { userMessage: Message; assistantMessage: Message; provider: string; model: string; billing?: string; attempts: Attempt[]; tokens?: { input: number; output: number; estimated: boolean }; quota?: Quota }
+export interface ExtractedTable { headers: string[]; rows: Array<Array<string | number | null>> }
 export interface UsageRow { provider: string; success: number; errors: number; paid: number; avgLatencyMs: number | null }
 
 export class ApiError extends Error {
@@ -49,6 +50,7 @@ export const api = {
   deleteConversation: (id: number) => request<void>(`/api/conversations/${id}`, { method: "DELETE" }),
   send: (id: number, input: { content: string; context: string; images: Array<{ name: string; mimeType: string; dataUrl: string }>; providerId?: string; model?: string }) => request<SendResult>(`/api/conversations/${id}/messages`, { method: "POST", body: body(input) }),
   image: (id: number, prompt: string) => request<{ assistantMessage: Message }>(`/api/conversations/${id}/images`, { method: "POST", body: body({ prompt }) }),
+  extractTable: (input: { text: string; hint: string; images: Array<{ name: string; mimeType: string; dataUrl: string }>; providerId?: string }) => request<{ table: ExtractedTable; provider: string; model: string }>("/api/extract-table", { method: "POST", body: body(input) }),
   memories: () => request<{ memories: Memory[] }>("/api/memories"),
   addMemory: (input: { kind: Memory["kind"]; content: string; project: string }) => request<{ memory: Memory }>("/api/memories", { method: "POST", body: body(input) }),
   updateMemory: (id: number, patch: Partial<Pick<Memory, "pinned" | "content">>) => request<{ memory: Memory }>(`/api/memories/${id}`, { method: "PATCH", body: body(patch) }),

@@ -237,7 +237,7 @@ export function ChatPanel({ title, project, messages, providers, selection, onSe
           <input ref={fileRef} hidden type="file" multiple accept="image/*,.pdf,.docx,.xlsx,.txt,.md,.csv,.json" onChange={handleFiles} />
           <button type="button" className="icon" onClick={() => fileRef.current?.click()} title="إرفاق ملف أو صورة">📎</button>
           <button type="button" className={`icon ${voice.recording ? "rec" : ""}`} onClick={voice.toggle} title="إملاء صوتي">🎤</button>
-          <button type="button" className={`icon ${imageMode ? "on" : ""}`} onClick={() => setImageMode((v) => !v)} title="توليد صورة (OpenAI أو Together)">🎨</button>
+          <button type="button" className={`icon ${imageMode ? "on" : ""}`} onClick={() => setImageMode((v) => !v)} title="توليد صورة (OpenAI وGemini وTogether وxAI وغيرهم)">🎨</button>
           <span className="hint">{imageMode ? "وضع توليد الصور" : `PDF · DOCX · XLSX · صور`}</span>
           <button className="send" type="submit" disabled={loading || hasErrors || (!draft.trim() && !attachments.length)} aria-label="إرسال">↑</button>
         </div>

@@ -110,14 +110,36 @@ async function openaiModels(def: ProviderDef, creds: Credentials): Promise<Model
   });
 }
 
+function imageBody(def: ProviderDef, prompt: string, model: string): Record<string, unknown> {
+  if (def.id === "siliconflow") return { model, prompt, image_size: "1024x1024", batch_size: 1 };
+  if (def.id === "xai" || def.id === "gemini") return { model, prompt, n: 1 };
+  return { model, prompt, n: 1, size: "1024x1024" };
+}
+
 async function openaiImage(def: ProviderDef, creds: Credentials, prompt: string, model: string): Promise<string> {
-  const { status, text } = await call(`${creds.baseUrl}/images/generations`, { method: "POST", headers: openaiHeaders(def, creds.apiKey), body: JSON.stringify({ model, prompt, n: 1, size: "1024x1024" }) }, creds.apiKey);
+  const { status, text } = await call(`${creds.baseUrl}/images/generations`, { method: "POST", headers: openaiHeaders(def, creds.apiKey), body: JSON.stringify(imageBody(def, prompt, model)) }, creds.apiKey);
   if (status < 200 || status >= 300) throw classify(status, text, creds.apiKey);
   const payload = parse(text);
-  const item = (Array.isArray(payload.data) ? payload.data[0] : null) as Record<string, unknown> | null;
+  const first = (list: unknown): Record<string, unknown> | null => (Array.isArray(list) && list[0] && typeof list[0] === "object" ? list[0] as Record<string, unknown> : null);
+  const item = first(payload.data) ?? first(payload.images);   // SiliconFlow يرجع images[0].url
   if (item && typeof item.url === "string") return item.url;
   if (item && typeof item.b64_json === "string") return `data:image/png;base64,${item.b64_json}`;
   throw new ProviderError("EMPTY", status, "لم يُرجع المزود صورة.");
+}
+
+/** Hugging Face Inference: يرجع بايتات الصورة مباشرة. */
+async function hfImage(creds: Credentials, prompt: string, model: string): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(`https://router.huggingface.co/hf-inference/models/${model}`, { method: "POST", headers: { Authorization: `Bearer ${creds.apiKey}`, "Content-Type": "application/json", Accept: "image/png" }, body: JSON.stringify({ inputs: prompt }), signal: AbortSignal.timeout(90_000) });
+  } catch (error) {
+    throw new ProviderError("NETWORK", null, `تعذر الوصول إلى المزود: ${scrub(error instanceof Error ? error.message : String(error), creds.apiKey)}`);
+  }
+  const type = response.headers.get("content-type") ?? "";
+  if (!response.ok || !type.startsWith("image/")) throw classify(response.status, await response.text().catch(() => ""), creds.apiKey);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length === 0) throw new ProviderError("EMPTY", response.status, "لم يُرجع المزود صورة.");
+  return `data:${type.split(";")[0]};base64,${bytes.toString("base64")}`;
 }
 
 // ---------- Anthropic (native Messages API)
@@ -171,5 +193,5 @@ export function listModels(def: ProviderDef, creds: Credentials): Promise<ModelI
 
 export function generateImage(def: ProviderDef, creds: Credentials, prompt: string, model: string): Promise<string> {
   if (def.protocol !== "openai" || !def.images) throw new ProviderError("BAD_REQUEST", null, "هذا المزود لا يدعم توليد الصور هنا.");
-  return openaiImage(def, creds, prompt, model);
+  return def.images.kind === "hf" ? hfImage(creds, prompt, model) : openaiImage(def, creds, prompt, model);
 }

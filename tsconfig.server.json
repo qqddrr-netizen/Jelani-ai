@@ -12,5 +12,6 @@
     "noEmit": false,
     "sourceMap": true
   },
-  "include": ["server/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"]
+  "include": ["server/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"],
+  "exclude": ["tests/excel.test.ts"]
 }

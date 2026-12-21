@@ -34,7 +34,7 @@ export interface ProviderDef {
   strengths: TaskKind[];
   vision?: boolean;
   /** دعم توليد الصور عبر /images/generations */
-  images?: { model: string };
+  images?: { model: string; kind?: "openai" | "hf" };
   /** لا يُدرج ضمن الجدولة التلقائية إلا إذا ضُبط baseUrl */
   needsBaseUrl?: boolean;
   /** صفحة المزود التي تعرض حدّك الحقيقي */
@@ -68,6 +68,7 @@ export const PROVIDERS: ProviderDef[] = [
     prefer: [/flash(?!.*(lite|image|live|tts|thinking))/, /flash/], exclude: NON_CHAT,
     strengths: ["general", "long", "vision", "fast"], vision: true,
     limitsUrl: "https://aistudio.google.com/rate-limit", resetNote: "تتجدد حصة الطلبات اليومية عند منتصف الليل بتوقيت المحيط الهادئ (حسب توثيق Google)، والحدود لكل مشروع لا لكل مفتاح.",
+    images: { model: "imagen-3.0-generate-002" },
   },
   {
     id: "groq", name: "Groq", protocol: "openai", baseUrl: "https://api.groq.com/openai/v1", tier: "free",
@@ -114,6 +115,7 @@ export const PROVIDERS: ProviderDef[] = [
     freeNote: "رصيد شهري مجاني محدود عبر Inference Providers.",
     keyUrl: "https://huggingface.co/settings/tokens", fallbackModel: "meta-llama/Llama-3.3-70B-Instruct",
     prefer: [/llama.*instruct/i, /qwen.*instruct/i], exclude: NON_CHAT, strengths: ["general"],
+    images: { model: "black-forest-labs/FLUX.1-schnell", kind: "hf" },
   },
   {
     id: "github", name: "GitHub Models", protocol: "openai", baseUrl: "https://models.github.ai/inference", modelsPath: null, tier: "free",
@@ -136,6 +138,7 @@ export const PROVIDERS: ProviderDef[] = [
     id: "siliconflow", name: "SiliconFlow", protocol: "openai", baseUrl: "https://api.siliconflow.com/v1", tier: "freemium",
     freeNote: "بعض النماذج الصغيرة مجانية.", keyUrl: "https://cloud.siliconflow.com/account/ak", fallbackModel: "Qwen/Qwen2.5-7B-Instruct",
     prefer: [/qwen.*7b/i, /instruct/i], exclude: NON_CHAT, strengths: ["general"],
+    images: { model: "Kwai-Kolors/Kolors" },
   },
   {
     id: "qwen", name: "Alibaba Qwen (DashScope)", protocol: "openai", baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", tier: "freemium",
@@ -151,6 +154,7 @@ export const PROVIDERS: ProviderDef[] = [
     id: "xai", name: "xAI (Grok)", protocol: "openai", baseUrl: "https://api.x.ai/v1", tier: "paid",
     freeNote: "مدفوع؛ قد تتوفر أرصدة ترويجية.", keyUrl: "https://console.x.ai", fallbackModel: "grok-3-mini",
     prefer: [/mini/, /grok/], exclude: NON_CHAT, strengths: ["general", "reasoning", "vision"], vision: true,
+    images: { model: "grok-2-image" },
   },
   {
     id: "perplexity", name: "Perplexity", protocol: "openai", baseUrl: "https://api.perplexity.ai", modelsPath: null, tier: "paid",
@@ -172,6 +176,7 @@ export const PROVIDERS: ProviderDef[] = [
     id: "deepinfra", name: "DeepInfra", protocol: "openai", baseUrl: "https://api.deepinfra.com/v1/openai", tier: "paid",
     freeNote: "مدفوع بالاستخدام وبأسعار منخفضة.", keyUrl: "https://deepinfra.com/dash/api_keys", fallbackModel: "meta-llama/Llama-3.3-70B-Instruct",
     prefer: [/llama.*70b/i, /instruct/i], exclude: NON_CHAT, strengths: ["general", "code"],
+    images: { model: "black-forest-labs/FLUX-1-schnell" },
   },
   {
     id: "hyperbolic", name: "Hyperbolic", protocol: "openai", baseUrl: "https://api.hyperbolic.xyz/v1", tier: "paid",
@@ -182,6 +187,7 @@ export const PROVIDERS: ProviderDef[] = [
     id: "nebius", name: "Nebius AI Studio", protocol: "openai", baseUrl: "https://api.studio.nebius.com/v1", tier: "paid",
     freeNote: "مدفوع بأرصدة ترحيبية.", keyUrl: "https://studio.nebius.com/settings/api-keys", fallbackModel: "meta-llama/Llama-3.3-70B-Instruct",
     prefer: [/llama.*70b/i, /instruct/i], exclude: NON_CHAT, strengths: ["general"],
+    images: { model: "black-forest-labs/flux-schnell" },
   },
   {
     id: "moonshot", name: "Moonshot (Kimi)", protocol: "openai", baseUrl: "https://api.moonshot.ai/v1", tier: "paid",
@@ -197,6 +203,131 @@ export const PROVIDERS: ProviderDef[] = [
     id: "novita", name: "Novita AI", protocol: "openai", baseUrl: "https://api.novita.ai/v3/openai", tier: "paid",
     freeNote: "مدفوع بأرصدة ترحيبية.", keyUrl: "https://novita.ai/settings/key-management", fallbackModel: "meta-llama/llama-3.3-70b-instruct",
     prefer: [/llama.*70b/i, /instruct/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "codestral", name: "Mistral Codestral", protocol: "openai", baseUrl: "https://codestral.mistral.ai/v1", tier: "free",
+    freeNote: "نقطة وصول مخصصة للكود من Mistral؛ مفتاحها منفصل ولها باقة مجانية بحدود (تحقق من صفحتهم).", keyUrl: "https://console.mistral.ai/codestral", fallbackModel: "codestral-latest",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["code"],
+  },
+  {
+    id: "chutes", name: "Chutes", protocol: "openai", baseUrl: "https://llm.chutes.ai/v1", tier: "freemium",
+    freeNote: "منصة نماذج مفتوحة بأسعار منخفضة؛ تحقق من الباقة الحالية.", keyUrl: "https://chutes.ai", fallbackModel: "deepseek-ai/DeepSeek-V3",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general", "code"],
+  },
+  {
+    id: "llm7", name: "LLM7", protocol: "openai", baseUrl: "https://api.llm7.io/v1", tier: "free",
+    freeNote: "خدمة مجانية بحدود لنماذج متعددة؛ تحقق من صفحتهم.", keyUrl: "https://token.llm7.io", fallbackModel: "gpt-4o-mini",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "poe", name: "Poe API", protocol: "openai", baseUrl: "https://api.poe.com/v1", tier: "freemium",
+    freeNote: "واجهة Poe لنماذج كثيرة؛ تعتمد على نقاط حسابك.", keyUrl: "https://poe.com/api_key", fallbackModel: "GPT-4o-Mini",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "vercel", name: "Vercel AI Gateway", protocol: "openai", baseUrl: "https://ai-gateway.vercel.sh/v1", tier: "freemium",
+    freeNote: "بوابة موحدة لنماذج كثيرة؛ قد تتوفر أرصدة مجانية شهرية (تحقق).", keyUrl: "https://vercel.com/ai-gateway", fallbackModel: "openai/gpt-4o-mini",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general", "code"],
+  },
+  {
+    id: "kluster", name: "kluster.ai", protocol: "openai", baseUrl: "https://api.kluster.ai/v1", tier: "paid",
+    freeNote: "مدفوع بالاستخدام (نماذج مفتوحة).", keyUrl: "https://platform.kluster.ai", fallbackModel: "klusterai/Meta-Llama-3.3-70B-Instruct-Turbo",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "lambda", name: "Lambda Inference", protocol: "openai", baseUrl: "https://api.lambda.ai/v1", tier: "paid",
+    freeNote: "مدفوع بالاستخدام (نماذج مفتوحة).", keyUrl: "https://cloud.lambda.ai/api-keys", fallbackModel: "llama3.3-70b-instruct-fp8",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general", "code"],
+  },
+  {
+    id: "scaleway", name: "Scaleway Generative APIs", protocol: "openai", baseUrl: "https://api.scaleway.ai/v1", tier: "freemium",
+    freeNote: "رصيد مجاني عند التسجيل (تحقق من الحالي).", keyUrl: "https://console.scaleway.com/iam/api-keys", fallbackModel: "llama-3.3-70b-instruct",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "ovh", name: "OVHcloud AI Endpoints", protocol: "openai", baseUrl: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", tier: "freemium",
+    freeNote: "يتوفر وصول تجريبي بحدود؛ تحقق من صفحتهم.", keyUrl: "https://endpoints.ai.cloud.ovh.net", fallbackModel: "Meta-Llama-3_3-70B-Instruct",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "upstage", name: "Upstage (Solar)", protocol: "openai", baseUrl: "https://api.upstage.ai/v1", tier: "freemium",
+    freeNote: "نماذج Solar؛ قد يتوفر رصيد تجريبي.", keyUrl: "https://console.upstage.ai/api-keys", fallbackModel: "solar-pro",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "minimax", name: "MiniMax", protocol: "openai", baseUrl: "https://api.minimax.io/v1", tier: "paid",
+    freeNote: "مدفوع بالاستخدام.", keyUrl: "https://www.minimax.io/platform", fallbackModel: "MiniMax-Text-01",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general", "long"],
+  },
+  {
+    id: "stepfun", name: "StepFun", protocol: "openai", baseUrl: "https://api.stepfun.com/v1", tier: "paid",
+    freeNote: "مدفوع بالاستخدام.", keyUrl: "https://platform.stepfun.com", fallbackModel: "step-2-mini",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "baichuan", name: "Baichuan", protocol: "openai", baseUrl: "https://api.baichuan-ai.com/v1", tier: "paid",
+    freeNote: "مدفوع بالاستخدام.", keyUrl: "https://platform.baichuan-ai.com", fallbackModel: "Baichuan4-Turbo",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "yi", name: "01.AI (Yi)", protocol: "openai", baseUrl: "https://api.lingyiwanwu.com/v1", tier: "paid",
+    freeNote: "مدفوع بالاستخدام.", keyUrl: "https://platform.lingyiwanwu.com", fallbackModel: "yi-lightning",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "volcengine", name: "Volcengine Ark (Doubao)", protocol: "openai", baseUrl: "https://ark.cn-beijing.volces.com/api/v3", tier: "paid",
+    freeNote: "مدفوع؛ يتطلب أحيانًا معرّف نقطة نهاية كاسم للنموذج.", keyUrl: "https://console.volcengine.com/ark", fallbackModel: "doubao-1-5-pro-32k",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "hunyuan", name: "Tencent Hunyuan", protocol: "openai", baseUrl: "https://api.hunyuan.cloud.tencent.com/v1", tier: "freemium",
+    freeNote: "قد تتوفر حصة مجانية لبعض النماذج؛ تحقق.", keyUrl: "https://console.cloud.tencent.com/hunyuan/api-key", fallbackModel: "hunyuan-turbo",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "qianfan", name: "Baidu Qianfan (ERNIE)", protocol: "openai", baseUrl: "https://qianfan.baidubce.com/v2", tier: "freemium",
+    freeNote: "بعض نماذج ERNIE مجانية؛ تحقق.", keyUrl: "https://console.bce.baidu.com/qianfan/ais/console/apiKey", fallbackModel: "ernie-speed-128k",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "reka", name: "Reka", protocol: "openai", baseUrl: "https://api.reka.ai/v1", tier: "freemium",
+    freeNote: "رصيد تجريبي؛ تحقق.", keyUrl: "https://platform.reka.ai", fallbackModel: "reka-flash",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general", "vision"], vision: true,
+  },
+  {
+    id: "inception", name: "Inception Labs (Mercury)", protocol: "openai", baseUrl: "https://api.inceptionlabs.ai/v1", tier: "freemium",
+    freeNote: "نماذج انتشار نصي سريعة جدًا؛ قد يتوفر رصيد تجريبي.", keyUrl: "https://platform.inceptionlabs.ai", fallbackModel: "mercury-coder-small",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["fast", "code"],
+  },
+  {
+    id: "friendli", name: "FriendliAI", protocol: "openai", baseUrl: "https://api.friendli.ai/serverless/v1", tier: "freemium",
+    freeNote: "رصيد تجريبي؛ تحقق.", keyUrl: "https://friendli.ai/suite", fallbackModel: "meta-llama-3.3-70b-instruct",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "venice", name: "Venice AI", protocol: "openai", baseUrl: "https://api.venice.ai/api/v1", tier: "freemium",
+    freeNote: "واجهة تركز على الخصوصية؛ تحقق من الباقة.", keyUrl: "https://venice.ai/settings/api", fallbackModel: "llama-3.3-70b",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "featherless", name: "Featherless", protocol: "openai", baseUrl: "https://api.featherless.ai/v1", tier: "paid",
+    freeNote: "اشتراك شهري لنماذج مفتوحة كثيرة.", keyUrl: "https://featherless.ai/account/api-keys", fallbackModel: "meta-llama/Meta-Llama-3.1-8B-Instruct",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "parasail", name: "Parasail", protocol: "openai", baseUrl: "https://api.parasail.io/v1", tier: "paid",
+    freeNote: "مدفوع بالاستخدام.", keyUrl: "https://www.saas.parasail.io/keys", fallbackModel: "parasail-llama-33-70b-fp8",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general"],
+  },
+  {
+    id: "writer", name: "Writer (Palmyra)", protocol: "openai", baseUrl: "https://api.writer.com/v1", tier: "paid",
+    freeNote: "مدفوع؛ نماذج Palmyra للأعمال.", keyUrl: "https://app.writer.com", fallbackModel: "palmyra-x5",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general", "long"],
+  },
+  {
+    id: "zai", name: "Z.ai (دولي)", protocol: "openai", baseUrl: "https://api.z.ai/api/paas/v4", tier: "freemium",
+    freeNote: "نقطة Z.ai الدولية لنماذج GLM؛ بعض النماذج مجانية.", keyUrl: "https://z.ai/manage-apikey/apikey-list", fallbackModel: "glm-4.5-flash",
+    prefer: [/instruct|chat/i], exclude: NON_CHAT, strengths: ["general", "fast"],
   },
   {
     id: "custom", name: "مخصص (OpenAI-compatible)", protocol: "openai", baseUrl: "", tier: "paid", needsBaseUrl: true,

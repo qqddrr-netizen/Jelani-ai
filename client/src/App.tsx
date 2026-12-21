@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, type Attempt, type Conversation, type Memory, type Message, type ProviderView, type Settings } from "./api";
 import { ChatPanel, type NoticeInfo, type Selection } from "./components/ChatPanel";
+import { ExcelPanel } from "./components/ExcelPanel";
 import { LoginView } from "./components/LoginView";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { ProvidersPanel } from "./components/ProvidersPanel";
 import { SettingsPanel } from "./components/SettingsPanel";
 import "./styles.css";
 
-type View = "chat" | "providers" | "memory" | "settings";
+type View = "chat" | "excel" | "providers" | "memory" | "settings";
 type Theme = "dark" | "light";
 const readTheme = (): Theme => { try { return localStorage.getItem("jilani-theme") === "light" ? "light" : "dark"; } catch { return "dark"; } };
 
@@ -119,7 +120,7 @@ export default function App() {
   if (!auth.authenticated) return <LoginView configured={auth.configured} onLogin={login} error={loginError} />;
 
   const active = conversations.find((c) => c.id === activeId) ?? null;
-  const nav: Array<[View, string]> = [["chat", "💬 المحادثة"], ["providers", "🔌 المزودون"], ["memory", "🧠 الذاكرة"], ["settings", "⚙ الإعدادات"]];
+  const nav: Array<[View, string]> = [["chat", "💬 المحادثة"], ["excel", "📊 إكسل"], ["providers", "🔌 المزودون"], ["memory", "🧠 الذاكرة"], ["settings", "⚙ الإعدادات"]];
 
   return (
     <main className="shell">
@@ -143,6 +144,7 @@ export default function App() {
       <div className="main">
         {error && <div className="alert error toast" role="alert">{error}<button onClick={() => setError(null)} aria-label="إغلاق">×</button></div>}
         {view === "chat" && <ChatPanel title={active?.title ?? "محادثة"} project={active?.project ?? ""} messages={messages} providers={providers} selection={selection} onSelection={setSelection} loading={loading} notice={notice} onProject={(p) => void setProject(p)} onSend={send} onImage={image} />}
+        {view === "excel" && <ExcelPanel />}
         {view === "providers" && <ProvidersPanel providers={providers} canSaveKeys={canSaveKeys} settings={settings} onProvider={(p) => setProviders((list) => list.map((x) => (x.id === p.id ? p : x)))} onSettings={setSettings} />}
         {view === "memory" && <MemoryPanel memories={memories} onChange={setMemories} />}
         {view === "settings" && <SettingsPanel theme={theme} onTheme={setTheme} onLogout={async () => { await api.logout().catch(() => undefined); setAuth({ authenticated: false, configured: true }); }} />}

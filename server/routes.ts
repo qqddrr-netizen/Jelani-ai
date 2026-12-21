@@ -5,6 +5,7 @@ import { clearSession, createRateLimiter, isAuthenticated, login, ownerConfigure
 import { AllFailedError, Hub, PolicyError, buildMessages, parseMemoryCommand } from "./hub.js";
 import { PROVIDERS, baseUrlFor, getProviderDef } from "./providers/registry.js";
 import { ProviderError, generateImage } from "./providers/adapters.js";
+import { buildExtractMessages, parseTableJson } from "./extract.js";
 
 const MAX_MESSAGE = 12_000;
 const MAX_CONTEXT = 30_000;
@@ -207,11 +208,11 @@ export function registerRoutes(app: Express, db: AppDatabase, hub: Hub): void {
     const requested = typeof req.body?.providerId === "string" ? req.body.providerId : "";
     const pool = hub.all().filter((p) => p.creds && p.enabled && p.def.images && (!requested || p.def.id === requested))
       .sort((a, b) => Number(b.billing === "free") - Number(a.billing === "free"));
-    if (pool.length === 0) { fail(res, 412, "NO_IMAGE_PROVIDER", "لا يوجد مزود صور مهيأ (OpenAI أو Together)."); return; }
+    if (pool.length === 0) { fail(res, 412, "NO_IMAGE_PROVIDER", "لا يوجد مزود صور مهيأ. أضف مفتاح أحد مزودي الصور (OpenAI أو Gemini أو Together أو xAI أو DeepInfra أو Nebius أو SiliconFlow أو Hugging Face)."); return; }
     let blocked: PolicyError | null = null;
     for (const provider of pool) {
       try { hub.checkPolicy(provider); } catch (error) { if (error instanceof PolicyError) { blocked = error; continue; } throw error; }
-      const model = provider.defaultModel && requested ? provider.defaultModel : provider.def.images!.model;
+      const model = provider.def.images!.model;
       const started = Date.now();
       try {
         const url = await generateImage(provider.def, provider.creds!, prompt, model);
@@ -229,6 +230,27 @@ export function registerRoutes(app: Express, db: AppDatabase, hub: Hub): void {
     }
     if (blocked) { fail(res, 412, blocked.code, blocked.message); return; }
     fail(res, 502, "IMAGE_FAILED", "فشل توليد الصورة عند كل المزودين.");
+  });
+
+  // ----- استخراج جدول بالذكاء الاصطناعي (نص/صورة/PDF → جدول)
+  const extractLimiter = createRateLimiter({ name: "extract", maxRequests: 10, windowMs: 60_000 });
+  app.post("/api/extract-table", extractLimiter, async (req, res) => {
+    const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+    const hint = typeof req.body?.hint === "string" ? req.body.hint.trim().slice(0, 500) : "";
+    const images = parseImages(req.body?.images);
+    if (!text && images.length === 0) { fail(res, 400, "SOURCE_REQUIRED", "ارفع صورة أو PDF أو الصق النص المراد تحويله."); return; }
+    if (text.length > MAX_CONTEXT) { fail(res, 413, "TEXT_TOO_LONG", "النص أطول من الحد المسموح. قسّمه على دفعات."); return; }
+    const providerId = typeof req.body?.providerId === "string" && req.body.providerId ? req.body.providerId : undefined;
+    try {
+      const outcome = await hub.send({ messages: buildExtractMessages(text, hint, images), task: images.length ? "vision" : "long", hasImages: images.length > 0, providerId, maxTokens: 6000 });
+      const table = parseTableJson(outcome.result.content);
+      if (!table) { fail(res, 422, "PARSE_FAILED", "لم يرجع النموذج جدولًا مفهومًا. جرّب أداة أخرى من القائمة أو قسّم المصدر.", { provider: outcome.providerId }); return; }
+      res.json({ table, provider: outcome.providerId, model: outcome.result.model, tokens: outcome.tokens, quota: outcome.quota });
+    } catch (error) {
+      if (error instanceof PolicyError) { fail(res, 412, error.code, error.message); return; }
+      if (error instanceof AllFailedError) { fail(res, 502, "ALL_PROVIDERS_FAILED", "فشلت كل المزودين المتاحين.", { attempts: error.attempts }); return; }
+      fail(res, 500, "INTERNAL", "خطأ داخلي.");
+    }
   });
 
   // ----- الذاكرة الموحدة

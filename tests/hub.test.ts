@@ -28,8 +28,10 @@ beforeAll(async () => {
       if (token.startsWith("bad")) return send(401, { error: { message: `invalid key ${token}` } });
       if ((req.url ?? "").endsWith("/models")) return send(200, { data: [{ id: "embed-x" }, { id: "llama-3.3-70b-versatile" }, { id: "gemini-2.0-flash" }] });
       if ((req.url ?? "").endsWith("/messages")) return send(200, { content: [{ type: "text", text: `anthropic-ok:${body.system?.slice(0, 20)}` }], usage: { input_tokens: 3, output_tokens: 2 } });
+      if ((req.url ?? "").endsWith("/images/generations")) return send(200, req.url!.includes("/siliconflow/") ? { images: [{ url: "https://img.example/sf.png" }] } : { data: [{ url: "https://img.example/ok.png" }] });
       if ((req.url ?? "").endsWith("/chat/completions")) {
         const system = body.messages.find((m: any) => m.role === "system")?.content ?? "";
+        if (String(system).includes("استخراج بيانات جدولية")) return send(200, { choices: [{ message: { content: body.messages.some((m: any) => JSON.stringify(m.content).includes("BROKEN")) ? "عذرًا لا أستطيع" : "```json\n{\"headers\":[\"الباركود\",\"السعر\"],\"rows\":[[\"0622103123456\",12.5],[\"6221031999999\",\"3\"],[\"x\"]]}\n```" } }], usage: { prompt_tokens: 9, completion_tokens: 9 } });
         return send(200, { choices: [{ message: { content: `ok:${req.url!.split("/")[1]}:${body.model}|${system}` } }], usage: { prompt_tokens: 5, completion_tokens: 4 } });
       }
       send(404, {});
@@ -41,7 +43,7 @@ beforeAll(async () => {
 afterAll(() => { fake.close(); });
 
 const H = { "X-Requested-With": "jilani" };
-const PROVIDER_ENV = ["GROQ", "GEMINI", "OPENAI", "ANTHROPIC", "MISTRAL"];
+const PROVIDER_ENV = ["GROQ", "GEMINI", "OPENAI", "ANTHROPIC", "MISTRAL", "SILICONFLOW", "XAI", "DEEPINFRA"];
 
 async function setup() {
   process.env.OWNER_PASSWORD = "correct horse";
@@ -290,5 +292,45 @@ describe("عدّاد التوكن والأولوية", () => {
     expect(first.provider).toBe("groq");
     expect(first.quota.reported).toMatchObject({ remainingTokens: 0, limitTokens: 6000 });
     expect((await ask(agent, cid)).provider).toBe("gemini");
+  });
+
+  it("يستخرج جدولًا من نص عبر النموذج المناسب ويحافظ على الأصفار ويكمّل الصفوف الناقصة", async () => {
+    const { agent } = await setup();
+    useProvider("GROQ", "good-groq", "groq");
+    const ok = await agent.post("/api/extract-table").set(H).send({ text: "0622103123456 12.5\n6221031999999 3", hint: "الباركود والسعر", images: [] });
+    expect(ok.status).toBe(200);
+    expect(ok.body.table.headers).toEqual(["الباركود", "السعر"]);
+    expect(ok.body.table.rows[0]).toEqual(["0622103123456", 12.5]);   // الصفر الأول محفوظ
+    expect(ok.body.table.rows[1]).toEqual(["6221031999999", "3"]);
+    expect(ok.body.table.rows[2]).toEqual(["x", null]);               // صف ناقص يُكمَّل بفراغ لا بتخمين
+    const bad = await agent.post("/api/extract-table").set(H).send({ text: "BROKEN", images: [] });
+    expect(bad.status).toBe(422);
+    expect(bad.body.error.code).toBe("PARSE_FAILED");
+    expect((await agent.post("/api/extract-table").set(H).send({})).status).toBe(400);
+  });
+
+  it("يولّد صورة من أكثر من مزود (OpenAI-compatible وSiliconFlow بصيغته)", async () => {
+    const { agent } = await setup();
+    useProvider("XAI", "good-xai", "xai");
+    await agent.put("/api/providers/xai").set(H).send({ billing: "free" });
+    useProvider("SILICONFLOW", "good-sf", "siliconflow");
+    const cid = (await agent.post("/api/conversations").set(H).send({})).body.conversation.id;
+    const one = await agent.post(`/api/conversations/${cid}/images`).set(H).send({ prompt: "قطة", providerId: "siliconflow" });
+    expect(one.status).toBe(200);
+    expect(one.body.assistantMessage.content).toContain("https://img.example/sf.png");
+    const two = await agent.post(`/api/conversations/${cid}/images`).set(H).send({ prompt: "قطة", providerId: "xai" });
+    expect(two.body.assistantMessage.content).toContain("https://img.example/ok.png");
+    const imgCalls = calls.filter((c) => c.path.endsWith("/images/generations"));
+    expect(imgCalls.at(-1)!.body.model).toBe("grok-2-image");           // نموذج الصور لا نموذج المحادثة
+    expect(imgCalls.at(-1)!.body.size).toBeUndefined();
+    expect(imgCalls.at(-2)!.body.image_size).toBe("1024x1024");
+  });
+
+  it("سجل المزودين: معرفات فريدة وكلها تظهر في الواجهة", async () => {
+    const { agent } = await setup();
+    const list = (await agent.get("/api/providers")).body.providers;
+    expect(list.length).toBeGreaterThanOrEqual(50);
+    expect(new Set(list.map((p: any) => p.id)).size).toBe(list.length);
+    expect(list.filter((p: any) => p.images).length).toBeGreaterThanOrEqual(8);
   });
 });

@@ -194,7 +194,7 @@ export class Hub {
     return scored.sort((a, b) => a.score - b.score).map((entry) => entry.p);
   }
 
-  async send(input: { messages: ChatMessage[]; task: TaskKind; hasImages: boolean; providerId?: string; model?: string }): Promise<RouteOutcome> {
+  async send(input: { messages: ChatMessage[]; task: TaskKind; hasImages: boolean; providerId?: string; model?: string; maxTokens?: number }): Promise<RouteOutcome> {
     const attempts: Attempt[] = [];
     let list: ResolvedProvider[];
     if (input.providerId) {
@@ -222,7 +222,7 @@ export class Hub {
       }
       const started = Date.now();
       try {
-        const result = await chat(provider.def, provider.creds!, { model, messages: input.messages });
+        const result = await chat(provider.def, provider.creds!, { model, messages: input.messages, maxTokens: input.maxTokens });
         const estimated = result.inputTokens === null || result.outputTokens === null;
         const inTokens = result.inputTokens ?? Hub.estimateTokens(Hub.messagesText(input.messages));
         const outTokens = result.outputTokens ?? Hub.estimateTokens(result.content);
