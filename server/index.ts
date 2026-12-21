@@ -3,9 +3,12 @@ import express from "express";
 import { createApp } from "./app.js";
 import { ownerConfigured } from "./auth.js";
 import { appSecret } from "./crypto.js";
+import { seedMemories } from "./seed.js";
 
 const port = Number(process.env.PORT ?? 3000);
-const { app } = createApp();
+const { app, database } = createApp();
+const seeded = seedMemories(database, process.env.MEMORY_SEED);
+if (seeded) console.log(`تم تحميل ${seeded} عنصر من MEMORY_SEED`);
 
 if (process.env.NODE_ENV === "production") {
   const publicDir = path.resolve(process.cwd(), "dist/public");

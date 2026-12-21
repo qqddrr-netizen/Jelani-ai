@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: jilani-hub
+    runtime: node
+    plan: starter
+    buildCommand: corepack enable && pnpm install --frozen-lockfile --prod=false && pnpm build
+    startCommand: NODE_ENV=production node --disable-warning=ExperimentalWarning dist/server/index.js
+    healthCheckPath: /api/health
+    disk:
+      name: jilani-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_PATH
+        value: /data/hub.sqlite
+      - key: PUBLIC_HTTPS
+        value: "true"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: APP_SECRET
+        generateValue: true
+      - key: OWNER_PASSWORD
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

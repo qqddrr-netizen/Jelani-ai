@@ -6,6 +6,7 @@ import { createApp } from "../server/app.js";
 import { AppDatabase } from "../server/db.js";
 import { resetLoginLimits } from "../server/auth.js";
 import { trimHistory } from "../server/hub.js";
+import { seedMemories } from "../server/seed.js";
 
 // ---- خادم مزود وهمي حقيقي عبر HTTP (يحاكي واجهات OpenAI وAnthropic)
 let fake: http.Server;
@@ -210,5 +211,17 @@ describe("الذاكرة", () => {
     expect(kept.length).toBeLessThan(history.length);
     expect(kept.at(-1)!.id).toBe(39);
     expect(summary).toContain("رسالة رقم");
+  });
+});
+
+describe("بذرة الذاكرة للاستضافة المجانية", () => {
+  it("تحمّل JSON وأسطرًا نصية دون تكرار عند كل إقلاع", () => {
+    const db = new AppDatabase(":memory:");
+    expect(seedMemories(db, JSON.stringify(["أعمل في المبيعات", { kind: "preference", content: "ردود مختصرة", project: "" }]))).toBe(2);
+    expect(seedMemories(db, JSON.stringify(["أعمل في المبيعات"]))).toBe(1);
+    expect(db.listMemories()).toHaveLength(2);
+    const lines = new AppDatabase(":memory:");
+    expect(seedMemories(lines, "- أول\n- ثاني\n\n")).toBe(2);
+    expect(seedMemories(lines, "")).toBe(0);
   });
 });
