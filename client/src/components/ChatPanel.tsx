@@ -24,8 +24,10 @@ interface ChatPanelProps {
   onImage: (prompt: string) => Promise<boolean>;
 }
 
-function useSpeechInput(onText: (text: string) => void) {
+function useSpeechInput(onText: (text: string) => void, onStop: () => void) {
   const ref = useRef<SpeechRecognitionLike | null>(null);
+  const stopRef = useRef(onStop);
+  stopRef.current = onStop;
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -40,7 +42,7 @@ function useSpeechInput(onText: (text: string) => void) {
       for (let i = event.resultIndex; i < event.results.length; i += 1) if (event.results[i].isFinal) parts.push(event.results[i][0].transcript);
       if (parts.length) onText(parts.join(" "));
     };
-    recognition.onend = () => setRecording(false);
+    recognition.onend = () => { setRecording(false); stopRef.current(); };
     recognition.onerror = () => { setError("تعذر التقاط الصوت. اسمح بالمايكروفون من المتصفح."); setRecording(false); };
     ref.current = recognition;
     return () => recognition.stop();
@@ -54,6 +56,24 @@ function useSpeechInput(onText: (text: string) => void) {
   return { recording, error, toggle };
 }
 
+function cleanForSpeech(text: string): string {
+  return text.replace(/```[\s\S]*?```/g, " (كود مكتوب على الشاشة) ").replace(/!\[[^\]]*\]\([^)]*\)/g, " صورة ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, " رابط ").replace(/[#*_`>|~]/g, " ").replace(/\s+/g, " ").trim().slice(0, 2500);
+}
+
+function speakText(text: string) {
+  if (!("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const chunks = cleanForSpeech(text).match(/[^.!؟?\n،]{1,180}[.!؟?\n،]?/g) ?? [];
+  const arabic = window.speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith("ar"));
+  for (const chunk of chunks) {
+    const u = new SpeechSynthesisUtterance(chunk.trim());
+    u.lang = "ar-SA";
+    if (arabic) u.voice = arabic;
+    window.speechSynthesis.speak(u);
+  }
+}
+
 export function ChatPanel({ title, project, messages, providers, selection, onSelection, loading, notice, onProject, onSend, onImage }: ChatPanelProps) {
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<ReadAttachment[]>([]);
@@ -61,16 +81,31 @@ export function ChatPanel({ title, project, messages, providers, selection, onSe
   const [imageMode, setImageMode] = useState(false);
   const [models, setModels] = useState<string[]>([]);
   const [projectDraft, setProjectDraft] = useState(project);
+  const [drive, setDrive] = useState<boolean>(() => { try { return localStorage.getItem("jilani-drive") === "1"; } catch { return false; } });
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const driveRef = useRef(drive);
+  driveRef.current = drive;
+  const spokenId = useRef<number | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const areaRef = useRef<HTMLTextAreaElement | null>(null);
   const onText = useMemo(() => (text: string) => setDraft((d) => `${d} ${text}`.trim()), []);
-  const voice = useSpeechInput(onText);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const voice = useSpeechInput(onText, () => { if (driveRef.current) setTimeout(() => { if (draftRef.current.trim()) formRef.current?.requestSubmit(); }, 400); });
   const ready = providers.filter((p) => p.configured && p.enabled);
   const hasErrors = attachments.some((a) => a.error);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, loading]);
   useEffect(() => { setProjectDraft(project); }, [project]);
+  useEffect(() => { try { localStorage.setItem("jilani-drive", drive ? "1" : "0"); } catch { /* ignore */ } }, [drive]);
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    if (spokenId.current === null) { spokenId.current = last?.id ?? 0; return; }
+    if (!last || last.id === spokenId.current) return;
+    spokenId.current = last.id;
+    if (driveRef.current && last.role === "assistant" && last.id > 0) speakText(last.content);
+  }, [messages]);
   useEffect(() => {
     if (!areaRef.current) return;
     areaRef.current.style.height = "auto";
@@ -133,6 +168,7 @@ export function ChatPanel({ title, project, messages, providers, selection, onSe
         </div>
         <div className="project-box">
           <input value={projectDraft} onChange={(e) => setProjectDraft(e.target.value)} onBlur={() => projectDraft !== project && onProject(projectDraft)} placeholder="مشروع (اختياري)" aria-label="المشروع" />
+          <button className={`ghost drive ${drive ? "on" : ""}`} type="button" aria-pressed={drive} onClick={() => { const next = !drive; setDrive(next); if (next) { speakText("وضع الصوت شغال. اضغط الميكروفون وتكلم، وسأرد عليك بالصوت."); } else window.speechSynthesis?.cancel(); }}>{drive ? "🔊 وضع الصوت: يعمل" : "🔇 وضع الصوت"}</button>
           {messages.length > 0 && <button className="ghost" type="button" onClick={() => exportConversationXlsx(messages, title)}>XLSX</button>}
         </div>
       </header>
@@ -178,7 +214,12 @@ export function ChatPanel({ title, project, messages, providers, selection, onSe
         <div ref={endRef} />
       </div>
 
-      <form className="composer" onSubmit={submit}>
+      {drive && (
+        <button type="button" className={`bigmic ${voice.recording ? "rec" : ""}`} onClick={() => { window.speechSynthesis?.cancel(); voice.toggle(); }} disabled={loading}>
+          {loading ? "⏳ جارٍ التفكير…" : voice.recording ? "⏹ اضغط لإنهاء الكلام وإرساله" : "🎤 اضغط وتكلّم"}
+        </button>
+      )}
+      <form className="composer" ref={formRef} onSubmit={submit}>
         {attachments.length > 0 && (
           <div className="chips">
             {attachments.map((a) => (
