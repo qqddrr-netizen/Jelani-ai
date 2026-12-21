@@ -63,6 +63,7 @@ export function registerRoutes(app: Express, db: AppDatabase, hub: Hub): void {
       configured: Boolean(p.creds), source: p.source, keyHint: p.row?.keyHint ?? null,
       billing: p.billing, enabled: p.enabled, defaultModel: p.defaultModel, cooldownSeconds: hub.cooldownLeft(p.def.id),
       baseUrl: baseUrlFor(p.def, p.row?.baseUrl), needsBaseUrl: Boolean(p.def.needsBaseUrl),
+      priority: p.row?.priority ?? 50, dailyTokenLimit: p.row?.dailyTokenLimit ?? null, quota: hub.quota(p),
     };
   };
 
@@ -85,6 +86,9 @@ export function registerRoutes(app: Express, db: AppDatabase, hub: Hub): void {
     if (body.billing === "free" || body.billing === "paid") patch.billing = body.billing;
     if (typeof body.enabled === "boolean") patch.enabled = body.enabled;
     if (typeof body.defaultModel === "string") patch.defaultModel = body.defaultModel.trim().slice(0, 200) || null;
+    if (body.dailyTokenLimit === null || body.dailyTokenLimit === 0) patch.dailyTokenLimit = null;
+    else if (typeof body.dailyTokenLimit === "number" && Number.isFinite(body.dailyTokenLimit) && body.dailyTokenLimit > 0) patch.dailyTokenLimit = Math.min(Math.floor(body.dailyTokenLimit), 1_000_000_000);
+    if (typeof body.priority === "number" && Number.isFinite(body.priority)) patch.priority = Math.max(1, Math.min(99, Math.floor(body.priority)));
     if (typeof body.baseUrl === "string") {
       const url = body.baseUrl.trim();
       if (url && !/^https?:\/\/[^\s]+$/i.test(url)) { fail(res, 400, "BAD_URL", "عنوان القاعدة غير صالح."); return; }
@@ -185,7 +189,7 @@ export function registerRoutes(app: Express, db: AppDatabase, hub: Hub): void {
       const userMessage = db.addMessage({ conversationId: cid, role: "user", content: text });
       const assistantMessage = db.addMessage({ conversationId: cid, role: "assistant", content: outcome.result.content, provider: outcome.providerId, model: outcome.result.model });
       if (conversation.title === "محادثة جديدة") db.updateConversation(cid, { title: text.replace(/\s+/g, " ").slice(0, 60) });
-      res.json({ userMessage, assistantMessage, provider: outcome.providerId, model: outcome.result.model, billing: outcome.billing, attempts: outcome.attempts });
+      res.json({ userMessage, assistantMessage, provider: outcome.providerId, model: outcome.result.model, billing: outcome.billing, attempts: outcome.attempts, tokens: outcome.tokens, quota: outcome.quota });
     } catch (error) {
       if (error instanceof PolicyError) { fail(res, 412, error.code, error.message); return; }
       if (error instanceof AllFailedError) { fail(res, 502, "ALL_PROVIDERS_FAILED", "فشلت كل المزودين المتاحين. راجع التفاصيل.", { attempts: error.attempts }); return; }

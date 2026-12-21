@@ -2,7 +2,8 @@ import type { ProviderDef } from "./registry.js";
 
 export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 export interface ChatMessage { role: "system" | "user" | "assistant"; content: string | ContentPart[] }
-export interface ChatResult { content: string; model: string; inputTokens: number | null; outputTokens: number | null }
+export interface RateInfo { remainingTokens: number | null; limitTokens: number | null; remainingRequests: number | null }
+export interface ChatResult { content: string; model: string; inputTokens: number | null; outputTokens: number | null; rate?: RateInfo }
 export interface ModelInfo { id: string; free?: boolean; vision?: boolean; context?: number }
 
 export type ErrorKind = "AUTH" | "RATE_LIMIT" | "BAD_MODEL" | "UPSTREAM" | "TIMEOUT" | "EMPTY" | "BAD_REQUEST" | "NETWORK";
@@ -36,10 +37,10 @@ function classify(status: number, body: string, key: string): ProviderError {
   return new ProviderError("BAD_REQUEST", status, `طلب مرفوض (${status}): ${detail}`);
 }
 
-async function call(url: string, init: RequestInit, key: string): Promise<{ status: number; text: string }> {
+async function call(url: string, init: RequestInit, key: string): Promise<{ status: number; text: string; headers: Headers }> {
   try {
     const response = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
-    return { status: response.status, text: await response.text() };
+    return { status: response.status, text: await response.text(), headers: response.headers };
   } catch (error) {
     if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) throw new ProviderError("TIMEOUT", null, "انتهت مهلة المزود.");
     throw new ProviderError("NETWORK", null, `تعذر الوصول إلى المزود: ${scrub(error instanceof Error ? error.message : String(error), key)}`);
@@ -48,6 +49,21 @@ async function call(url: string, init: RequestInit, key: string): Promise<{ stat
 
 function parse(text: string): Record<string, unknown> {
   try { const value = JSON.parse(text); return value && typeof value === "object" ? value as Record<string, unknown> : {}; } catch { return {}; }
+}
+
+function num(value: string | null): number | null {
+  if (value === null || value.trim() === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+/** بعض المزودين (Groq وOpenAI وAnthropic…) يرسلون الحصة المتبقية الحقيقية في الهيدرات. */
+function parseRate(headers: Headers): RateInfo | undefined {
+  const remainingTokens = num(headers.get("x-ratelimit-remaining-tokens") ?? headers.get("anthropic-ratelimit-tokens-remaining"));
+  const limitTokens = num(headers.get("x-ratelimit-limit-tokens") ?? headers.get("anthropic-ratelimit-tokens-limit"));
+  const remainingRequests = num(headers.get("x-ratelimit-remaining-requests") ?? headers.get("anthropic-ratelimit-requests-remaining"));
+  if (remainingTokens === null && limitTokens === null && remainingRequests === null) return undefined;
+  return { remainingTokens, limitTokens, remainingRequests };
 }
 
 export interface Credentials { apiKey: string; baseUrl: string }
@@ -61,7 +77,7 @@ function openaiHeaders(def: ProviderDef, key: string): Record<string, string> {
 
 async function openaiChat(def: ProviderDef, creds: Credentials, input: { model: string; messages: ChatMessage[]; maxTokens: number }): Promise<ChatResult> {
   const url = `${creds.baseUrl}${def.chatPath ?? "/chat/completions"}`;
-  const { status, text } = await call(url, { method: "POST", headers: openaiHeaders(def, creds.apiKey), body: JSON.stringify({ model: input.model, messages: input.messages, max_tokens: input.maxTokens, stream: false }) }, creds.apiKey);
+  const { status, text, headers } = await call(url, { method: "POST", headers: openaiHeaders(def, creds.apiKey), body: JSON.stringify({ model: input.model, messages: input.messages, max_tokens: input.maxTokens, stream: false }) }, creds.apiKey);
   if (status < 200 || status >= 300) throw classify(status, text, creds.apiKey);
   const payload = parse(text);
   const choice = Array.isArray(payload.choices) ? payload.choices[0] as Record<string, unknown> | undefined : undefined;
@@ -70,7 +86,7 @@ async function openaiChat(def: ProviderDef, creds: Credentials, input: { model: 
   const content = typeof raw === "string" ? raw : Array.isArray(raw) ? raw.map((part) => (part && typeof part === "object" && typeof (part as Record<string, unknown>).text === "string" ? (part as Record<string, string>).text : "")).join("") : "";
   if (!content.trim()) throw new ProviderError("EMPTY", status, "رد فارغ من المزود.");
   const usage = (payload.usage ?? {}) as Record<string, unknown>;
-  return { content, model: input.model, inputTokens: typeof usage.prompt_tokens === "number" ? usage.prompt_tokens : null, outputTokens: typeof usage.completion_tokens === "number" ? usage.completion_tokens : null };
+  return { content, model: input.model, inputTokens: typeof usage.prompt_tokens === "number" ? usage.prompt_tokens : null, outputTokens: typeof usage.completion_tokens === "number" ? usage.completion_tokens : null, rate: parseRate(headers) };
 }
 
 async function openaiModels(def: ProviderDef, creds: Credentials): Promise<ModelInfo[]> {
@@ -124,14 +140,14 @@ async function anthropicChat(creds: Credentials, input: { model: string; message
   const turns = input.messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role, content: toAnthropicContent(m.content) }));
   const body: Record<string, unknown> = { model: input.model, max_tokens: input.maxTokens, messages: turns };
   if (system) body.system = system;
-  const { status, text } = await call(`${creds.baseUrl}/messages`, { method: "POST", headers: anthropicHeaders(creds.apiKey), body: JSON.stringify(body) }, creds.apiKey);
+  const { status, text, headers } = await call(`${creds.baseUrl}/messages`, { method: "POST", headers: anthropicHeaders(creds.apiKey), body: JSON.stringify(body) }, creds.apiKey);
   if (status < 200 || status >= 300) throw classify(status, text, creds.apiKey);
   const payload = parse(text);
   const blocks = Array.isArray(payload.content) ? payload.content as Array<Record<string, unknown>> : [];
   const content = blocks.map((block) => (block.type === "text" && typeof block.text === "string" ? block.text : "")).join("");
   if (!content.trim()) throw new ProviderError("EMPTY", status, "رد فارغ من المزود.");
   const usage = (payload.usage ?? {}) as Record<string, unknown>;
-  return { content, model: input.model, inputTokens: typeof usage.input_tokens === "number" ? usage.input_tokens : null, outputTokens: typeof usage.output_tokens === "number" ? usage.output_tokens : null };
+  return { content, model: input.model, inputTokens: typeof usage.input_tokens === "number" ? usage.input_tokens : null, outputTokens: typeof usage.output_tokens === "number" ? usage.output_tokens : null, rate: parseRate(headers) };
 }
 
 async function anthropicModels(creds: Credentials): Promise<ModelInfo[]> {

@@ -9,7 +9,7 @@ export type Billing = "free" | "paid";
 export interface Conversation { id: number; title: string; project: string; createdAt: string; updatedAt: string }
 export interface Message { id: number; conversationId: number; role: Role; content: string; provider: string | null; model: string | null; status: "success" | "error"; errorCode: string | null; createdAt: string }
 export interface Memory { id: number; kind: MemoryKind; content: string; project: string; pinned: boolean; createdAt: string }
-export interface ProviderRow { providerId: string; apiKeyEnc: string | null; keyHint: string | null; billing: Billing; enabled: boolean; defaultModel: string | null; baseUrl: string | null }
+export interface ProviderRow { providerId: string; apiKeyEnc: string | null; keyHint: string | null; billing: Billing; enabled: boolean; defaultModel: string | null; baseUrl: string | null; dailyTokenLimit: number | null; priority: number }
 export interface Settings { allowPaid: boolean; paidDailyLimit: number }
 
 const MEMORY_KINDS: MemoryKind[] = ["preference", "fact", "project", "instruction"];
@@ -61,6 +61,7 @@ export class AppDatabase {
         billing TEXT NOT NULL DEFAULT 'free' CHECK (billing IN ('free','paid')),
         enabled INTEGER NOT NULL DEFAULT 1,
         default_model TEXT, base_url TEXT,
+        daily_token_limit INTEGER, priority INTEGER NOT NULL DEFAULT 50,
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -72,6 +73,13 @@ export class AppDatabase {
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
     `);
+    this.addColumnIfMissing("provider_settings", "daily_token_limit", "daily_token_limit INTEGER");
+    this.addColumnIfMissing("provider_settings", "priority", "priority INTEGER NOT NULL DEFAULT 50");
+  }
+
+  private addColumnIfMissing(table: string, column: string, ddl: string): void {
+    const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
   }
 
   private tx<T>(fn: () => T): T {
@@ -154,7 +162,7 @@ export class AppDatabase {
 
   // ---- providers
   private prov(row: Row): ProviderRow {
-    return { providerId: String(row.provider_id), apiKeyEnc: (row.api_key_enc as string) ?? null, keyHint: (row.key_hint as string) ?? null, billing: row.billing as Billing, enabled: Number(row.enabled) === 1, defaultModel: (row.default_model as string) ?? null, baseUrl: (row.base_url as string) ?? null };
+    return { providerId: String(row.provider_id), apiKeyEnc: (row.api_key_enc as string) ?? null, keyHint: (row.key_hint as string) ?? null, billing: row.billing as Billing, enabled: Number(row.enabled) === 1, defaultModel: (row.default_model as string) ?? null, baseUrl: (row.base_url as string) ?? null, dailyTokenLimit: row.daily_token_limit == null ? null : Number(row.daily_token_limit), priority: row.priority == null ? 50 : Number(row.priority) };
   }
   getProviderRow(id: string): ProviderRow | null {
     const row = this.db.prepare("SELECT * FROM provider_settings WHERE provider_id = ?").get(id) as Row | undefined;
@@ -164,12 +172,12 @@ export class AppDatabase {
     return (this.db.prepare("SELECT * FROM provider_settings").all() as Row[]).map((row) => this.prov(row));
   }
   saveProviderRow(id: string, patch: Partial<Omit<ProviderRow, "providerId">>): ProviderRow {
-    const current = this.getProviderRow(id) ?? { providerId: id, apiKeyEnc: null, keyHint: null, billing: "free" as Billing, enabled: true, defaultModel: null, baseUrl: null };
+    const current = this.getProviderRow(id) ?? { providerId: id, apiKeyEnc: null, keyHint: null, billing: "free" as Billing, enabled: true, defaultModel: null, baseUrl: null, dailyTokenLimit: null, priority: 50 };
     const next = { ...current, ...patch };
-    this.db.prepare(`INSERT INTO provider_settings (provider_id, api_key_enc, key_hint, billing, enabled, default_model, base_url, updated_at)
-      VALUES (?,?,?,?,?,?,?, datetime('now'))
-      ON CONFLICT(provider_id) DO UPDATE SET api_key_enc=excluded.api_key_enc, key_hint=excluded.key_hint, billing=excluded.billing, enabled=excluded.enabled, default_model=excluded.default_model, base_url=excluded.base_url, updated_at=datetime('now')`)
-      .run(id, next.apiKeyEnc, next.keyHint, next.billing, next.enabled ? 1 : 0, next.defaultModel, next.baseUrl);
+    this.db.prepare(`INSERT INTO provider_settings (provider_id, api_key_enc, key_hint, billing, enabled, default_model, base_url, daily_token_limit, priority, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?, datetime('now'))
+      ON CONFLICT(provider_id) DO UPDATE SET api_key_enc=excluded.api_key_enc, key_hint=excluded.key_hint, billing=excluded.billing, enabled=excluded.enabled, default_model=excluded.default_model, base_url=excluded.base_url, daily_token_limit=excluded.daily_token_limit, priority=excluded.priority, updated_at=datetime('now')`)
+      .run(id, next.apiKeyEnc, next.keyHint, next.billing, next.enabled ? 1 : 0, next.defaultModel, next.baseUrl, next.dailyTokenLimit, next.priority);
     return this.getProviderRow(id)!;
   }
 
@@ -191,6 +199,10 @@ export class AppDatabase {
   addUsage(input: { provider: string; model: string | null; billing: Billing; status: "success" | "error"; errorCode?: string | null; inputTokens?: number | null; outputTokens?: number | null; latencyMs?: number | null }): void {
     this.db.prepare("INSERT INTO usage (provider, model, billing, status, error_code, input_tokens, output_tokens, latency_ms) VALUES (?,?,?,?,?,?,?,?)")
       .run(input.provider, input.model, input.billing, input.status, input.errorCode ?? null, input.inputTokens ?? null, input.outputTokens ?? null, input.latencyMs ?? null);
+  }
+  tokensToday(provider: string): number {
+    const row = this.db.prepare("SELECT COALESCE(SUM(COALESCE(input_tokens,0) + COALESCE(output_tokens,0)),0) AS n FROM usage WHERE provider = ? AND status = 'success' AND date(created_at) = date('now')").get(provider) as { n: number };
+    return Number(row.n);
   }
   paidRequestsToday(): number {
     const row = this.db.prepare("SELECT COUNT(*) AS n FROM usage WHERE billing = 'paid' AND status = 'success' AND date(created_at) = date('now')").get() as { n: number };

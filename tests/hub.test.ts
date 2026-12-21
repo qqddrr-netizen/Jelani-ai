@@ -23,7 +23,7 @@ beforeAll(async () => {
       const xkey = req.headers["x-api-key"] as string | undefined;
       calls.push({ path: req.url ?? "", auth, xkey, body });
       const token = (auth ?? "").replace("Bearer ", "") || xkey || "";
-      const send = (status: number, payload: unknown) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(payload)); };
+      const send = (status: number, payload: unknown) => { res.writeHead(status, { "Content-Type": "application/json", ...(token.startsWith("rate") ? { "x-ratelimit-remaining-tokens": "0", "x-ratelimit-limit-tokens": "6000" } : {}) }); res.end(JSON.stringify(payload)); };
       if (token.startsWith("limited")) return send(429, { error: { message: "rate" } });
       if (token.startsWith("bad")) return send(401, { error: { message: `invalid key ${token}` } });
       if ((req.url ?? "").endsWith("/models")) return send(200, { data: [{ id: "embed-x" }, { id: "llama-3.3-70b-versatile" }, { id: "gemini-2.0-flash" }] });
@@ -223,5 +223,53 @@ describe("بذرة الذاكرة للاستضافة المجانية", () => {
     const lines = new AppDatabase(":memory:");
     expect(seedMemories(lines, "- أول\n- ثاني\n\n")).toBe(2);
     expect(seedMemories(lines, "")).toBe(0);
+  });
+});
+
+describe("عدّاد التوكن والأولوية", () => {
+  const ask = async (agent: request.Agent, cid: number, text = "سؤال") => (await agent.post(`/api/conversations/${cid}/messages`).set(H).send({ content: text })).body;
+
+  it("يحترم أولويتك: المزود الأقل رقمًا أولًا", async () => {
+    const { agent } = await setup();
+    useProvider("GROQ", "good-groq", "groq");
+    useProvider("GEMINI", "good-gemini", "gemini");
+    await agent.put("/api/providers/groq").set(H).send({ priority: 80 });
+    await agent.put("/api/providers/gemini").set(H).send({ priority: 5 });
+    const cid = (await agent.post("/api/conversations").set(H).send({})).body.conversation.id;
+    for (let i = 0; i < 3; i += 1) expect((await ask(agent, cid)).provider).toBe("gemini");
+  });
+
+  it("يعدّ التوكن ويعرضه، وعند بلوغ الحد اليومي ينتقل للمزود التالي تلقائيًا", async () => {
+    const { agent } = await setup();
+    useProvider("GROQ", "good-groq", "groq");
+    useProvider("GEMINI", "good-gemini", "gemini");
+    await agent.put("/api/providers/groq").set(H).send({ priority: 80 });
+    await agent.put("/api/providers/gemini").set(H).send({ priority: 5, dailyTokenLimit: 20 });
+    const cid = (await agent.post("/api/conversations").set(H).send({})).body.conversation.id;
+    const first = await ask(agent, cid);
+    expect(first.provider).toBe("gemini");
+    expect(first.tokens).toMatchObject({ input: 5, output: 4, estimated: false });
+    expect(first.quota).toMatchObject({ usedToday: 9, limit: 20, remaining: 11, status: "ok" });
+    expect((await ask(agent, cid)).quota.usedToday).toBe(18);
+    const third = await ask(agent, cid);                      // 18 من 20 = "قارب" لكنه لم ينتهِ
+    expect(third.provider).toBe("gemini");
+    expect(third.quota.status).toBe("exhausted");            // 27 >= 20
+    const fourth = await ask(agent, cid);
+    expect(fourth.provider).toBe("groq");                    // تحوّل تلقائي والمحادثة نفسها
+    expect(fourth.assistantMessage.content).toContain("llama-3.3-70b-versatile");
+    const list = (await agent.get("/api/providers")).body.providers.find((p: any) => p.id === "gemini");
+    expect(list.quota).toMatchObject({ limit: 20, status: "exhausted" });
+  });
+
+  it("يقرأ الحصة التي يبلّغها المزود ويوقف مزودًا بلغ صفرها مؤقتًا", async () => {
+    const { agent } = await setup();
+    useProvider("GROQ", "rate-groq", "groq");
+    useProvider("GEMINI", "good-gemini", "gemini");
+    await agent.put("/api/providers/groq").set(H).send({ priority: 1 });
+    const cid = (await agent.post("/api/conversations").set(H).send({})).body.conversation.id;
+    const first = await ask(agent, cid);
+    expect(first.provider).toBe("groq");
+    expect(first.quota.reported).toMatchObject({ remainingTokens: 0, limitTokens: 6000 });
+    expect((await ask(agent, cid)).provider).toBe("gemini");
   });
 });

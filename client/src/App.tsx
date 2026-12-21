@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, type Attempt, type Conversation, type Memory, type Message, type ProviderView, type Settings } from "./api";
-import { ChatPanel, type Selection } from "./components/ChatPanel";
+import { ChatPanel, type NoticeInfo, type Selection } from "./components/ChatPanel";
 import { LoginView } from "./components/LoginView";
 import { MemoryPanel } from "./components/MemoryPanel";
 import { ProvidersPanel } from "./components/ProvidersPanel";
@@ -27,7 +27,7 @@ export default function App() {
   const [selection, setSelection] = useState<Selection>({ providerId: "", model: "" });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ attempts: Attempt[]; providerName: string } | null>(null);
+  const [notice, setNotice] = useState<NoticeInfo | null>(null);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("jilani-theme", theme); } catch { /* ignore */ } }, [theme]);
 
@@ -79,7 +79,7 @@ export default function App() {
     try {
       const r = await api.send(id, { content: input.content, context: input.context, images: input.images, providerId: selection.providerId || undefined, model: selection.model || undefined });
       setMessages((m) => [...m.filter((x) => x.id !== temp.id), r.userMessage, r.assistantMessage]);
-      setNotice({ attempts: r.attempts, providerName: providers.find((p) => p.id === r.provider)?.name ?? r.provider });
+      setNotice({ attempts: r.attempts, providerName: providers.find((p) => p.id === r.provider)?.name ?? r.provider, tokens: r.tokens, quota: r.quota });
       setConversations((await api.conversations()).conversations);
       void api.providers().then((p) => setProviders(p.providers)).catch(() => undefined);
       return true;

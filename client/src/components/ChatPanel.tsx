@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { saveAs } from "file-saver";
-import type { Message, ProviderView, Attempt } from "../api";
+import type { Message, ProviderView, Attempt, Quota } from "../api";
 import { api } from "../api";
 import { buildAttachmentContext, buildImageInputs, readAttachment, type ReadAttachment } from "../lib/file-reader";
 import { exportConversationXlsx } from "../lib/xlsx";
 import { MarkdownMessage } from "./MarkdownMessage";
 
 export interface Selection { providerId: string; model: string }
+export interface NoticeInfo { attempts: Attempt[]; providerName: string; tokens?: { input: number; output: number; estimated: boolean }; quota?: Quota }
+const fmt = (n: number) => n.toLocaleString("en-US");
 
 interface ChatPanelProps {
   title: string;
@@ -16,7 +18,7 @@ interface ChatPanelProps {
   selection: Selection;
   onSelection: (selection: Selection) => void;
   loading: boolean;
-  notice: { attempts: Attempt[]; providerName: string } | null;
+  notice: NoticeInfo | null;
   onProject: (project: string) => void;
   onSend: (input: { content: string; context: string; names: string[]; images: Array<{ name: string; mimeType: string; dataUrl: string }> }) => Promise<boolean>;
   onImage: (prompt: string) => Promise<boolean>;
@@ -162,6 +164,14 @@ export function ChatPanel({ title, project, messages, providers, selection, onSe
           </article>
         ))}
         {loading && <div className="thinking"><span /><span /><span /> جارٍ الاتصال…</div>}
+        {notice?.tokens && !loading && (
+          <div className="usage-line">
+            أجاب <strong>{notice.providerName}</strong> · هذا الرد استهلك {notice.tokens.estimated ? "≈" : ""}{fmt(notice.tokens.input + notice.tokens.output)} توكن
+            {notice.quota && notice.quota.limit !== null
+              ? <> · اليوم {fmt(notice.quota.usedToday)} من {fmt(notice.quota.limit)} · المتبقي <strong className={notice.quota.status}>{fmt(notice.quota.remaining ?? 0)}</strong>{notice.quota.status === "exhausted" && " (انتهت حصته، التالي سيجيب)"}</>
+              : <> · استُهلك اليوم {fmt(notice.quota?.usedToday ?? 0)} (حدّد الحد اليومي في «المزودون» لرؤية المتبقي)</>}
+          </div>
+        )}
         {notice && notice.attempts.some((a) => !a.ok) && !loading && (
           <div className="notice">تعذّر: {notice.attempts.filter((a) => !a.ok).map((a) => `${a.provider} (${a.error ?? "خطأ"})`).join("، ")} — أُجيب عبر {notice.providerName}.</div>
         )}

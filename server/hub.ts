@@ -1,7 +1,7 @@
 import type { AppDatabase, Billing, Memory, ProviderRow, Message, Conversation } from "./db.js";
 import { appSecret, decryptSecret } from "./crypto.js";
 import { PROVIDERS, baseUrlFor, envKeyFor, getProviderDef, type ProviderDef, type TaskKind } from "./providers/registry.js";
-import { ProviderError, chat, listModels, type ChatMessage, type ChatResult, type ContentPart, type Credentials, type ModelInfo } from "./providers/adapters.js";
+import { ProviderError, chat, listModels, type ChatMessage, type ChatResult, type ContentPart, type Credentials, type ModelInfo, type RateInfo } from "./providers/adapters.js";
 
 export interface ResolvedProvider {
   def: ProviderDef;
@@ -14,7 +14,17 @@ export interface ResolvedProvider {
 }
 
 export interface Attempt { provider: string; model: string; ok: boolean; error?: string }
-export interface RouteOutcome { result: ChatResult; providerId: string; billing: Billing; attempts: Attempt[] }
+export type QuotaStatus = "ok" | "low" | "exhausted" | "unknown";
+export interface Quota {
+  usedToday: number;
+  limit: number | null;
+  remaining: number | null;
+  fraction: number | null;
+  status: QuotaStatus;
+  /** ما يبلّغه المزود نفسه في هيدرات الرد (نافذته الحالية، وقد تكون دقيقة لا يومًا) */
+  reported: RateInfo | null;
+}
+export interface RouteOutcome { result: ChatResult; providerId: string; billing: Billing; attempts: Attempt[]; tokens: { input: number; output: number; estimated: boolean }; quota: Quota }
 
 export class PolicyError extends Error {
   constructor(readonly code: string, message: string) { super(message); this.name = "PolicyError"; }
@@ -34,6 +44,7 @@ export class Hub {
   private readonly modelCache = new Map<string, { at: number; models: ModelInfo[] }>();
   private readonly cooldown = new Map<string, number>();
   private rotation = 0;
+  private readonly lastRate = new Map<string, { at: number; rate: RateInfo }>();
 
   constructor(private readonly db: AppDatabase) {}
 
@@ -80,6 +91,26 @@ export class Hub {
   }
 
   clearCooldown(id: string): void { this.cooldown.delete(id); }
+
+  // ---------- عدّاد التوكن
+  quota(provider: ResolvedProvider): Quota {
+    const usedToday = this.db.tokensToday(provider.def.id);
+    const limit = provider.row?.dailyTokenLimit ?? null;
+    const seen = this.lastRate.get(provider.def.id);
+    const reported = seen && Date.now() - seen.at < 24 * 3600_000 ? seen.rate : null;
+    if (limit === null || limit <= 0) return { usedToday, limit: null, remaining: null, fraction: null, status: "unknown", reported };
+    const remaining = Math.max(0, limit - usedToday);
+    const fraction = remaining / limit;
+    return { usedToday, limit, remaining, fraction, status: remaining <= 0 ? "exhausted" : fraction < 0.15 ? "low" : "ok", reported };
+  }
+
+  private static estimateTokens(text: string): number {
+    return Math.max(1, Math.ceil(text.length / 3));
+  }
+
+  private static messagesText(messages: ChatMessage[]): string {
+    return messages.map((m) => (typeof m.content === "string" ? m.content : m.content.map((part) => (part.type === "text" ? part.text : "")).join(" "))).join("\n");
+  }
 
   // ---------- النماذج
   async models(provider: ResolvedProvider, force = false): Promise<ModelInfo[]> {
@@ -142,12 +173,15 @@ export class Hub {
     const settings = this.db.getSettings();
     const usable = this.all().filter((p) => p.creds && p.enabled && this.cooldownLeft(p.def.id) === 0)
       .filter((p) => !hasImages || p.def.vision)
-      .filter((p) => p.billing === "free" || settings.allowPaid);
+      .filter((p) => p.billing === "free" || settings.allowPaid)
+      .filter((p) => this.quota(p).status !== "exhausted");
     this.rotation += 1;
-    const scored = usable.map((p, index) => ({
-      p,
-      score: (p.billing === "free" ? 0 : 100) + (p.def.strengths.includes(task) ? 0 : 10) + ((index + this.rotation) % Math.max(1, usable.length)) * 0.01,
-    }));
+    const scored = usable.map((p, index) => {
+      const quota = this.quota(p);
+      // الأولوية التي حددتها أولًا، ثم الأنسب للمهمة، ثم الأكثر رصيدًا متبقيًا، ثم تدوير لتوزيع الحصص
+      const tie = quota.fraction !== null ? (1 - quota.fraction) * 0.04 : ((index + this.rotation) % Math.max(1, usable.length)) * 0.01;
+      return { p, score: (p.billing === "free" ? 0 : 100) + (p.row?.priority ?? 50) * 0.05 + (p.def.strengths.includes(task) ? 0 : 10) + tie };
+    });
     return scored.sort((a, b) => a.score - b.score).map((entry) => entry.p);
   }
 
@@ -180,9 +214,16 @@ export class Hub {
       const started = Date.now();
       try {
         const result = await chat(provider.def, provider.creds!, { model, messages: input.messages });
-        this.db.addUsage({ provider: provider.def.id, model, billing: provider.billing, status: "success", inputTokens: result.inputTokens, outputTokens: result.outputTokens, latencyMs: Date.now() - started });
+        const estimated = result.inputTokens === null || result.outputTokens === null;
+        const inTokens = result.inputTokens ?? Hub.estimateTokens(Hub.messagesText(input.messages));
+        const outTokens = result.outputTokens ?? Hub.estimateTokens(result.content);
+        this.db.addUsage({ provider: provider.def.id, model, billing: provider.billing, status: "success", inputTokens: inTokens, outputTokens: outTokens, latencyMs: Date.now() - started });
+        if (result.rate) {
+          this.lastRate.set(provider.def.id, { at: Date.now(), rate: result.rate });
+          if (result.rate.remainingTokens === 0 || result.rate.remainingRequests === 0) this.cooldown.set(provider.def.id, Date.now() + 60_000);
+        }
         attempts.push({ provider: provider.def.id, model, ok: true });
-        return { result, providerId: provider.def.id, billing: provider.billing, attempts };
+        return { result, providerId: provider.def.id, billing: provider.billing, attempts, tokens: { input: inTokens, output: outTokens, estimated }, quota: this.quota(provider) };
       } catch (error) {
         lastError = error;
         const kind = error instanceof ProviderError ? error.kind : "NETWORK";

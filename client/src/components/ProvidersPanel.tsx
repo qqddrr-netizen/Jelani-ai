@@ -1,6 +1,24 @@
 import { useState } from "react";
 import { api, type ProviderView, type Settings } from "../api";
 
+const fmt = (n: number) => n.toLocaleString("en-US");
+const STATUS_LABEL = { ok: "متاح", low: "قارب على الانتهاء", exhausted: "انتهت حصة اليوم", unknown: "الحد غير محدد" } as const;
+
+function QuotaBar({ p }: { p: ProviderView }) {
+  const q = p.quota;
+  const pct = q.limit ? Math.min(100, Math.round((q.usedToday / q.limit) * 100)) : 0;
+  return (
+    <div className="quota">
+      <div className="bar"><span className={q.status} style={{ width: `${q.limit ? pct : 0}%` }} /></div>
+      <div className="qtext">
+        <span className={`qstatus ${q.status}`}>{STATUS_LABEL[q.status]}</span>
+        <span>{q.limit ? `${fmt(q.usedToday)} / ${fmt(q.limit)} توكن اليوم · المتبقي ${fmt(q.remaining ?? 0)}` : `استُهلك اليوم ${fmt(q.usedToday)} توكن`}</span>
+      </div>
+      {q.reported && <div className="qreported">المزود يبلّغ: {q.reported.remainingTokens !== null && `متبقي ${fmt(q.reported.remainingTokens)} توكن في نافذته الحالية`}{q.reported.remainingRequests !== null && ` · ${fmt(q.reported.remainingRequests)} طلب`}</div>}
+    </div>
+  );
+}
+
 type Filter = "all" | "ready" | "free" | "paid";
 const TIER_LABEL: Record<ProviderView["tier"], string> = { free: "باقة مجانية", freemium: "مجاني محدود/رصيد", paid: "مدفوع" };
 
@@ -57,6 +75,15 @@ function Card({ p, canSaveKeys, onChange }: { p: ProviderView; canSaveKeys: bool
             </label>
             <label className="check"><input type="checkbox" checked={p.enabled} onChange={(e) => void save({ enabled: e.target.checked })} /> مفعّل</label>
           </div>
+          <QuotaBar p={p} />
+          <div className="row wrap">
+            <label>الحد اليومي (توكن)
+              <input type="number" min={0} className="num wide" placeholder="مثال: 1000000" defaultValue={p.dailyTokenLimit ?? ""} onBlur={(e) => { const v = e.target.value.trim(); const next = v === "" ? null : Number(v); if (next !== p.dailyTokenLimit && (next === null || Number.isFinite(next))) void save({ dailyTokenLimit: next }); }} />
+            </label>
+            <label>الأولوية (1 = الأول)
+              <input type="number" min={1} max={99} className="num" defaultValue={p.priority} onBlur={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v !== p.priority) void save({ priority: v }); }} />
+            </label>
+          </div>
           <div className="row">
             <input placeholder="نموذج افتراضي (اختياري)" value={model} onChange={(e) => setModel(e.target.value)} onBlur={() => model !== (p.defaultModel ?? "") && void save({ defaultModel: model })} aria-label="النموذج الافتراضي" />
           </div>
@@ -84,6 +111,14 @@ export function ProvidersPanel({ providers, canSaveKeys, settings, onProvider, o
         {settings.allowPaid && <label>حد الطلبات المدفوعة يوميًا: <input type="number" min={0} max={100000} className="num" defaultValue={settings.paidDailyLimit} onBlur={async (e) => onSettings((await api.saveSettings({ paidDailyLimit: Number(e.target.value) })).settings)} /></label>}
         <small>مغلق افتراضيًا: لن يُرسل أي طلب لمزود مضبوط كـ«مدفوع». التقدير المجاني/المدفوع لكل مفتاح قرارك أنت؛ فعّل الفوترة عند مزود وجب أن تحوّله إلى «مدفوع» هنا.</small>
       </div>
+      {providers.some((p) => p.configured) && (
+        <div className="counter">
+          <h3>عدّاد التوكن اليوم</h3>
+          {[...providers].filter((p) => p.configured && p.enabled).sort((a, b) => a.priority - b.priority).map((p) => (
+            <div key={p.id} className="counter-row"><strong>{p.name}</strong> <small className="muted">أولوية {p.priority}</small><QuotaBar p={p} /></div>
+          ))}
+        </div>
+      )}
       <div className="tabs">
         {([["all", "الكل"], ["ready", "المهيأ"], ["free", "المجاني"], ["paid", "المدفوع"]] as const).map(([v, l]) => <button key={v} className={filter === v ? "active" : ""} onClick={() => setFilter(v)}>{l}</button>)}
       </div>
