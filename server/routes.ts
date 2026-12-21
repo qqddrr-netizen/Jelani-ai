@@ -63,7 +63,7 @@ export function registerRoutes(app: Express, db: AppDatabase, hub: Hub): void {
       configured: Boolean(p.creds), source: p.source, keyHint: p.row?.keyHint ?? null,
       billing: p.billing, enabled: p.enabled, defaultModel: p.defaultModel, cooldownSeconds: hub.cooldownLeft(p.def.id),
       baseUrl: baseUrlFor(p.def, p.row?.baseUrl), needsBaseUrl: Boolean(p.def.needsBaseUrl),
-      priority: p.row?.priority ?? 50, dailyTokenLimit: p.row?.dailyTokenLimit ?? null, quota: hub.quota(p),
+      priority: p.row?.priority ?? 50, dailyTokenLimit: p.row?.dailyTokenLimit ?? null, dailyRequestLimit: p.row?.dailyRequestLimit ?? p.def.defaultDailyRequests ?? null, limitsUrl: p.def.limitsUrl ?? null, resetNote: p.def.resetNote ?? null, quota: hub.quota(p),
     };
   };
 
@@ -88,6 +88,8 @@ export function registerRoutes(app: Express, db: AppDatabase, hub: Hub): void {
     if (typeof body.defaultModel === "string") patch.defaultModel = body.defaultModel.trim().slice(0, 200) || null;
     if (body.dailyTokenLimit === null || body.dailyTokenLimit === 0) patch.dailyTokenLimit = null;
     else if (typeof body.dailyTokenLimit === "number" && Number.isFinite(body.dailyTokenLimit) && body.dailyTokenLimit > 0) patch.dailyTokenLimit = Math.min(Math.floor(body.dailyTokenLimit), 1_000_000_000);
+    if (body.dailyRequestLimit === null || body.dailyRequestLimit === 0) patch.dailyRequestLimit = null;
+    else if (typeof body.dailyRequestLimit === "number" && Number.isFinite(body.dailyRequestLimit) && body.dailyRequestLimit > 0) patch.dailyRequestLimit = Math.min(Math.floor(body.dailyRequestLimit), 100_000_000);
     if (typeof body.priority === "number" && Number.isFinite(body.priority)) patch.priority = Math.max(1, Math.min(99, Math.floor(body.priority)));
     if (typeof body.baseUrl === "string") {
       const url = body.baseUrl.trim();

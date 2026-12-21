@@ -12,7 +12,10 @@ function QuotaBar({ p }: { p: ProviderView }) {
       <div className="bar"><span className={q.status} style={{ width: `${q.limit ? pct : 0}%` }} /></div>
       <div className="qtext">
         <span className={`qstatus ${q.status}`}>{STATUS_LABEL[q.status]}</span>
-        <span>{q.limit ? `${fmt(q.usedToday)} / ${fmt(q.limit)} توكن اليوم · المتبقي ${fmt(q.remaining ?? 0)}` : `استُهلك اليوم ${fmt(q.usedToday)} توكن`}</span>
+        <span>
+          {q.limit ? `${fmt(q.usedToday)} / ${fmt(q.limit)} توكن · المتبقي ${fmt(q.remaining ?? 0)}` : `استُهلك ${fmt(q.usedToday)} توكن`}
+          {q.requestLimit ? ` · ${fmt(q.requestsToday)} / ${fmt(q.requestLimit)} طلب` : ` · ${fmt(q.requestsToday)} طلب`}
+        </span>
       </div>
       {q.reported && <div className="qreported">المزود يبلّغ: {q.reported.remainingTokens !== null && `متبقي ${fmt(q.reported.remainingTokens)} توكن في نافذته الحالية`}{q.reported.remainingRequests !== null && ` · ${fmt(q.reported.remainingRequests)} طلب`}</div>}
     </div>
@@ -76,7 +79,12 @@ function Card({ p, canSaveKeys, onChange }: { p: ProviderView; canSaveKeys: bool
             <label className="check"><input type="checkbox" checked={p.enabled} onChange={(e) => void save({ enabled: e.target.checked })} /> مفعّل</label>
           </div>
           <QuotaBar p={p} />
+          {p.resetNote && <p className="note">⏱ {p.resetNote}</p>}
+          {p.limitsUrl && <a className="small" href={p.limitsUrl} target="_blank" rel="noopener noreferrer">شاهد حدّك الحقيقي عند المزود ↗</a>}
           <div className="row wrap">
+            <label>الحد اليومي (طلبات)
+              <input type="number" min={0} className="num wide" placeholder="من صفحة المزود" defaultValue={p.dailyRequestLimit ?? ""} onBlur={(e) => { const v = e.target.value.trim(); const next = v === "" ? null : Number(v); if (next !== p.dailyRequestLimit && (next === null || Number.isFinite(next))) void save({ dailyRequestLimit: next }); }} />
+            </label>
             <label>الحد اليومي (توكن)
               <input type="number" min={0} className="num wide" placeholder="مثال: 1000000" defaultValue={p.dailyTokenLimit ?? ""} onBlur={(e) => { const v = e.target.value.trim(); const next = v === "" ? null : Number(v); if (next !== p.dailyTokenLimit && (next === null || Number.isFinite(next))) void save({ dailyTokenLimit: next }); }} />
             </label>

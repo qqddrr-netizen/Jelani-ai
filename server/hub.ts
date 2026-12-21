@@ -17,6 +17,8 @@ export interface Attempt { provider: string; model: string; ok: boolean; error?:
 export type QuotaStatus = "ok" | "low" | "exhausted" | "unknown";
 export interface Quota {
   usedToday: number;
+  requestsToday: number;
+  requestLimit: number | null;
   limit: number | null;
   remaining: number | null;
   fraction: number | null;
@@ -95,13 +97,20 @@ export class Hub {
   // ---------- عدّاد التوكن
   quota(provider: ResolvedProvider): Quota {
     const usedToday = this.db.tokensToday(provider.def.id);
+    const requestsToday = this.db.requestsToday(provider.def.id);
     const limit = provider.row?.dailyTokenLimit ?? null;
+    const requestLimit = provider.row?.dailyRequestLimit ?? provider.def.defaultDailyRequests ?? null;
     const seen = this.lastRate.get(provider.def.id);
     const reported = seen && Date.now() - seen.at < 24 * 3600_000 ? seen.rate : null;
-    if (limit === null || limit <= 0) return { usedToday, limit: null, remaining: null, fraction: null, status: "unknown", reported };
-    const remaining = Math.max(0, limit - usedToday);
-    const fraction = remaining / limit;
-    return { usedToday, limit, remaining, fraction, status: remaining <= 0 ? "exhausted" : fraction < 0.15 ? "low" : "ok", reported };
+    const parts: Array<{ remaining: number; total: number }> = [];
+    if (limit !== null && limit > 0) parts.push({ remaining: Math.max(0, limit - usedToday), total: limit });
+    if (requestLimit !== null && requestLimit > 0) parts.push({ remaining: Math.max(0, requestLimit - requestsToday), total: requestLimit });
+    const base = { usedToday, requestsToday, requestLimit, reported };
+    if (parts.length === 0) return { ...base, limit: null, remaining: null, fraction: null, status: "unknown" };
+    const worst = parts.reduce((a, b) => (a.remaining / a.total <= b.remaining / b.total ? a : b));
+    const fraction = worst.remaining / worst.total;
+    const tokenRemaining = limit !== null && limit > 0 ? Math.max(0, limit - usedToday) : null;
+    return { ...base, limit: limit !== null && limit > 0 ? limit : null, remaining: tokenRemaining, fraction, status: worst.remaining <= 0 ? "exhausted" : fraction < 0.15 ? "low" : "ok" };
   }
 
   private static estimateTokens(text: string): number {

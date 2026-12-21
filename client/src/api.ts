@@ -6,9 +6,9 @@ export interface ProviderView {
   id: string; name: string; protocol: string; tier: "free" | "freemium" | "paid"; freeNote: string; keyUrl: string;
   vision: boolean; images: boolean; strengths: string[]; configured: boolean; source: "saved" | "env" | null; keyHint: string | null;
   billing: "free" | "paid"; enabled: boolean; defaultModel: string | null; cooldownSeconds: number; baseUrl: string; needsBaseUrl: boolean;
-  priority: number; dailyTokenLimit: number | null; quota: Quota;
+  priority: number; dailyTokenLimit: number | null; dailyRequestLimit: number | null; limitsUrl: string | null; resetNote: string | null; quota: Quota;
 }
-export interface Quota { usedToday: number; limit: number | null; remaining: number | null; fraction: number | null; status: "ok" | "low" | "exhausted" | "unknown"; reported: { remainingTokens: number | null; limitTokens: number | null; remainingRequests: number | null } | null }
+export interface Quota { usedToday: number; requestsToday: number; requestLimit: number | null; limit: number | null; remaining: number | null; fraction: number | null; status: "ok" | "low" | "exhausted" | "unknown"; reported: { remainingTokens: number | null; limitTokens: number | null; remainingRequests: number | null } | null }
 export interface Settings { allowPaid: boolean; paidDailyLimit: number }
 export interface SendResult { userMessage: Message; assistantMessage: Message; provider: string; model: string; billing?: string; attempts: Attempt[]; tokens?: { input: number; output: number; estimated: boolean }; quota?: Quota }
 export interface UsageRow { provider: string; success: number; errors: number; paid: number; avgLatencyMs: number | null }
@@ -36,7 +36,7 @@ export const api = {
   login: (password: string) => request<{ authenticated: boolean }>("/api/auth/login", { method: "POST", body: body({ password }) }),
   logout: () => request<{ authenticated: boolean }>("/api/auth/logout", { method: "POST", body: "{}" }),
   providers: () => request<{ providers: ProviderView[]; canSaveKeys: boolean; settings: Settings }>("/api/providers"),
-  saveProvider: (id: string, patch: Partial<{ apiKey: string; billing: "free" | "paid"; enabled: boolean; defaultModel: string; baseUrl: string; dailyTokenLimit: number | null; priority: number }>) => request<{ provider: ProviderView }>(`/api/providers/${id}`, { method: "PUT", body: body(patch) }),
+  saveProvider: (id: string, patch: Partial<{ apiKey: string; billing: "free" | "paid"; enabled: boolean; defaultModel: string; baseUrl: string; dailyTokenLimit: number | null; dailyRequestLimit: number | null; priority: number }>) => request<{ provider: ProviderView }>(`/api/providers/${id}`, { method: "PUT", body: body(patch) }),
   deleteKey: (id: string) => request<{ provider: ProviderView }>(`/api/providers/${id}/key`, { method: "DELETE" }),
   testProvider: (id: string) => request<{ ok: boolean; model: string | null; latencyMs: number | null; error?: string }>(`/api/providers/${id}/test`, { method: "POST", body: "{}" }),
   models: (id: string) => request<{ models: string[] }>(`/api/providers/${id}/models`),

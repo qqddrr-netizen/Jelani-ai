@@ -261,6 +261,25 @@ describe("عدّاد التوكن والأولوية", () => {
     expect(list.quota).toMatchObject({ limit: 20, status: "exhausted" });
   });
 
+  it("يحترم حد الطلبات اليومي ويعرض مصدر الحدود وموعد التجدد", async () => {
+    const { agent } = await setup();
+    useProvider("GROQ", "good-groq", "groq");
+    useProvider("GEMINI", "good-gemini", "gemini");
+    await agent.put("/api/providers/gemini").set(H).send({ priority: 1, dailyRequestLimit: 2 });
+    await agent.put("/api/providers/groq").set(H).send({ priority: 9 });
+    const cid = (await agent.post("/api/conversations").set(H).send({})).body.conversation.id;
+    expect((await ask(agent, cid)).provider).toBe("gemini");
+    const second = await ask(agent, cid);
+    expect(second.provider).toBe("gemini");
+    expect(second.quota).toMatchObject({ requestsToday: 2, requestLimit: 2, status: "exhausted" });
+    expect((await ask(agent, cid)).provider).toBe("groq");
+    const gem = (await agent.get("/api/providers")).body.providers.find((p: any) => p.id === "gemini");
+    expect(gem.limitsUrl).toContain("aistudio.google.com");
+    expect(gem.resetNote).toContain("المحيط الهادئ");
+    const or = (await agent.get("/api/providers")).body.providers.find((p: any) => p.id === "openrouter");
+    expect(or.dailyRequestLimit).toBe(50);
+  });
+
   it("يقرأ الحصة التي يبلّغها المزود ويوقف مزودًا بلغ صفرها مؤقتًا", async () => {
     const { agent } = await setup();
     useProvider("GROQ", "rate-groq", "groq");

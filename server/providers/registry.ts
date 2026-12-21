@@ -37,6 +37,12 @@ export interface ProviderDef {
   images?: { model: string };
   /** لا يُدرج ضمن الجدولة التلقائية إلا إذا ضُبط baseUrl */
   needsBaseUrl?: boolean;
+  /** صفحة المزود التي تعرض حدّك الحقيقي */
+  limitsUrl?: string;
+  /** متى تتجدد الحصة (من التوثيق الرسمي) */
+  resetNote?: string;
+  /** حد طلبات يومي موثّق رسميًا كقيمة افتراضية قابلة للتعديل */
+  defaultDailyRequests?: number;
 }
 
 const NON_CHAT = /embed|whisper|tts|speech|audio|moderation|rerank|guard|image|dall|vision-preview|transcri|realtime|search-preview|clip/i;
@@ -61,30 +67,35 @@ export const PROVIDERS: ProviderDef[] = [
     keyUrl: "https://aistudio.google.com/apikey", fallbackModel: "gemini-2.0-flash",
     prefer: [/flash(?!.*(lite|image|live|tts|thinking))/, /flash/], exclude: NON_CHAT,
     strengths: ["general", "long", "vision", "fast"], vision: true,
+    limitsUrl: "https://aistudio.google.com/rate-limit", resetNote: "تتجدد حصة الطلبات اليومية عند منتصف الليل بتوقيت المحيط الهادئ (حسب توثيق Google)، والحدود لكل مشروع لا لكل مفتاح.",
   },
   {
     id: "groq", name: "Groq", protocol: "openai", baseUrl: "https://api.groq.com/openai/v1", tier: "free",
     freeNote: "باقة مجانية سخية بسرعة عالية جدًا وحدود طلبات يومية.",
     keyUrl: "https://console.groq.com/keys", fallbackModel: "llama-3.3-70b-versatile",
     prefer: [/llama-3\.3-70b/, /70b/, /llama/], exclude: NON_CHAT, strengths: ["fast", "general", "code"],
+    limitsUrl: "https://console.groq.com/settings/limits", resetNote: "الحدود لكل نموذج، وتظهر أرقامك الفعلية في صفحة الحدود بحسابك.",
   },
   {
     id: "mistral", name: "Mistral AI", protocol: "openai", baseUrl: "https://api.mistral.ai/v1", tier: "free",
     freeNote: "باقة Experiment مجانية بحدود منخفضة (تتطلب تحقق رقم الهاتف).",
     keyUrl: "https://console.mistral.ai/api-keys", fallbackModel: "mistral-small-latest",
     prefer: [/mistral-small-latest/, /small/, /mistral-medium/], exclude: NON_CHAT, strengths: ["general", "code", "vision"], vision: true,
+    limitsUrl: "https://docs.mistral.ai/deployment/ai-studio/tier", resetNote: "توثيقهم: طلب واحد في الثانية، و500 ألف توكن في الدقيقة، ومليار توكن شهريًا للباقة المجانية.",
   },
   {
     id: "openrouter", name: "OpenRouter", protocol: "openai", baseUrl: "https://openrouter.ai/api/v1", tier: "freemium",
     freeNote: "نماذج بنهاية :free مجانية بحدود. يفرض النظام اختيار :free فقط ما لم تسمح بالمدفوع.",
     keyUrl: "https://openrouter.ai/keys", fallbackModel: "openrouter/auto",
     prefer: [/:free$/], exclude: NON_CHAT, strengths: ["general", "code", "vision", "reasoning"], vision: true,
+    limitsUrl: "https://openrouter.ai/docs/api/reference/limits", resetNote: "نماذج :free: 20 طلبًا في الدقيقة، و50 طلبًا يوميًا قبل شراء رصيد (1000 بعد شراء 10 رصيد). يتجدد اليومي مع بداية اليوم UTC.", defaultDailyRequests: 50,
   },
   {
     id: "cerebras", name: "Cerebras", protocol: "openai", baseUrl: "https://api.cerebras.ai/v1", tier: "free",
     freeNote: "باقة مجانية بسرعة استدلال عالية وحدود يومية.",
     keyUrl: "https://cloud.cerebras.ai", fallbackModel: "llama-3.3-70b",
     prefer: [/llama.*70b/, /llama/, /gpt-oss/], exclude: NON_CHAT, strengths: ["fast", "general"],
+    limitsUrl: "https://inference-docs.cerebras.ai/support/rate-limits", resetNote: "تتجدد الحصة تدريجيًا (token bucket) لا في ساعة ثابتة، والحدود لكل نموذج.",
   },
   {
     id: "sambanova", name: "SambaNova", protocol: "openai", baseUrl: "https://api.sambanova.ai/v1", tier: "free",
