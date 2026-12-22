@@ -1,6 +1,7 @@
 {
   "name": "jilani-hub",
   "version": "1.0.0",
+  "packageManager": "pnpm@10.34.10",
   "private": true,
   "description": "JILANI HUB — منصة شخصية موحدة لأدوات الذكاء الاصطناعي بذاكرة واحدة",
   "type": "module",
